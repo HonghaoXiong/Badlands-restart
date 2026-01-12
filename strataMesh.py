@@ -17,6 +17,7 @@ import numpy
 from scipy import interpolate
 from scipy.spatial import cKDTree
 from scipy.interpolate import RegularGridInterpolator
+from typing import Optional, Tuple, List, Any
 
 if "READTHEDOCS" not in os.environ:
     from badlands import flowalgo
@@ -26,76 +27,80 @@ class strataMesh:
     """
     This class builds stratigraphic layer on each depositional point of the regular mesh.
 
+    📥 **Functionality**:
+    Manages the stratigraphic grid, including initialization from restart files,
+    moving the mesh, and handling erosion/deposition layers.
+
     Args:
-        sdx: discretisation value [m]
-        bbX: extent of stratal regular grid along X
-        bbY: extent of stratal regular grid along Y
-        layNb: total number of stratigraphic layers
-        xyTIN: numpy float-type array containing the coordinates for each nodes in the TIN (in m)
-        folder: name of the output folder.
-        h5file: first part of the hdf5 file name.
-        poro0: initial porosity.
-        poroC: porosity evolution coefficient.
-        cumdiff: numpy array containing  cumulative erosion/deposition from previous simulation.
-        rfolder: restart folder.
-        rstep: restart step.
+        sdx (float): discretisation value [m]
+        bbX (List[float] | numpy.ndarray): extent of stratal regular grid along X
+        bbY (List[float] | numpy.ndarray): extent of stratal regular grid along Y
+        layNb (int): total number of stratigraphic layers
+        xyTIN (numpy.ndarray): numpy float-type array containing the coordinates for each nodes in the TIN (in m)
+        folder (str): name of the output folder.
+        h5file (str): first part of the hdf5 file name.
+        poro0 (float): initial porosity.
+        poroC (float): porosity evolution coefficient.
+        cumdiff (numpy.ndarray | int): numpy array containing cumulative erosion/deposition from previous simulation.
+        rfolder (Optional[str]): restart folder.
+        rstep (int): restart step.
     """
 
     def __init__(
         self,
-        sdx,
-        bbX,
-        bbY,
-        layNb,
-        xyTIN,
-        folder,
-        h5file,
-        poro0,
-        poroC,
-        cumdiff=0,
-        rfolder=None,
-        rstep=0,
-    ):
+        sdx: float,
+        bbX: Any,
+        bbY: Any,
+        layNb: int,
+        xyTIN: numpy.ndarray,
+        folder: str,
+        h5file: str,
+        poro0: float,
+        poroC: float,
+        cumdiff: Any = 0,
+        rfolder: Optional[str] = None,
+        rstep: int = 0,
+    ) -> None:
 
-        self.ids = None
-        self.ptsNb = None
-        self.oldload = None
-        self.tree = None
-        self.folder = folder
-        self.h5file = h5file + ".time"
-        self.step = 0
-        self.upper = None
-        self.lower = None
-        self.poro0 = poro0
-        self.poroC = poroC
-        self.xyTIN = xyTIN
+        self.ids: Optional[numpy.ndarray] = None
+        self.ptsNb: Optional[int] = None
+        self.oldload: Optional[numpy.ndarray] = None
+        self.tree: Optional[cKDTree] = None
+        self.folder: str = folder
+        self.h5file: str = f"{h5file}.time"
+        self.step: int = 0
+        self.upper: Optional[numpy.ndarray] = None
+        self.lower: Optional[numpy.ndarray] = None
+        self.poro0: float = poro0
+        self.poroC: float = poroC
+        self.xyTIN: numpy.ndarray = xyTIN
 
         # User defined parameter
-        self.dx = sdx
+        self.dx: float = sdx
 
         # Create stratal regular grid
-        self.nx = int(round((bbX[1] - bbX[0]) / sdx - 0.5) + 1)
-        self.ny = int(round((bbY[1] - bbY[0]) / sdx - 0.5) + 1)
-        self.xgrid = numpy.linspace(bbX[0], bbX[1], num=self.nx)
-        self.ygrid = numpy.linspace(bbY[0], bbY[1], num=self.ny)
+        self.nx: int = int(round((bbX[1] - bbX[0]) / sdx - 0.5) + 1)
+        self.ny: int = int(round((bbY[1] - bbY[0]) / sdx - 0.5) + 1)
+        self.xgrid: numpy.ndarray = numpy.linspace(bbX[0], bbX[1], num=self.nx)
+        self.ygrid: numpy.ndarray = numpy.linspace(bbY[0], bbY[1], num=self.ny)
         xi, yi = numpy.meshgrid(self.xgrid, self.ygrid)
-        self.xyi = numpy.dstack([xi.flatten(), yi.flatten()])[0]
+        self.xyi: numpy.ndarray = numpy.dstack([xi.flatten(), yi.flatten()])[0]
 
         # Partition mesh
         self.buildPartition(bbX, bbY)
-        self.ptsNb = len(self.ids)
+        self.ptsNb = len(self.ids) if self.ids is not None else 0
 
         if rstep > 0:
             restartncpus = 0
-            if os.path.exists(rfolder):
-                folder = rfolder + "/h5/"
-                fileCPU = "sed.time%s.hdf5" % (rstep)
-                restartncpus = len(glob.glob1(folder, fileCPU))
+            if rfolder is not None and os.path.exists(rfolder):
+                folder_path = f"{rfolder}/h5/"
+                fileCPU = f"sed.time{rstep}.hdf5"
+                restartncpus = len(glob.glob1(folder_path, fileCPU))
                 if restartncpus == 0:
-                    print(f"WARNING: The requested time step {rstep} for the restart simulation cannot be found in the restart folder. Proceeding without loading strata restart data.")
+                    print(f"⚠️ WARNING: The requested time step {rstep} for the restart simulation cannot be found in the restart folder. Proceeding without loading strata restart data.")
                     rstep = 0
             else:
-                print("WARNING: The restart folder is missing or the given path is incorrect. Proceeding without loading strata restart data.")
+                print("⚠️ WARNING: The restart folder is missing or the given path is incorrect. Proceeding without loading strata restart data.")
                 rstep = 0
 
             if rstep > 0:
@@ -104,7 +109,7 @@ class strataMesh:
                         "When using the stratal model you need to run the restart simulation with the same number of processors as the previous one."
                     )
 
-                df = h5py.File("%s/h5/sed.time%s.hdf5" % (rfolder, rstep), "r")
+                df = h5py.File(f"{rfolder}/h5/sed.time{rstep}.hdf5", "r")
                 layDepth = numpy.array((df["/layDepth"]))
                 layElev = numpy.array((df["/layElev"]))
                 layThick = numpy.array((df["/layThick"]))
@@ -114,11 +119,11 @@ class strataMesh:
                 self.step = rstlays
 
         # Define global stratigraphic dataset
-        self.stratIn = numpy.zeros([self.ptsNb], dtype=int)
-        self.stratElev = numpy.zeros([self.ptsNb, layNb])
-        self.stratThick = numpy.zeros([self.ptsNb, layNb])
-        self.stratPoro = numpy.zeros([self.ptsNb, layNb])
-        self.stratDepth = numpy.zeros([self.ptsNb, layNb])
+        self.stratIn: numpy.ndarray = numpy.zeros([self.ptsNb], dtype=int)
+        self.stratElev: numpy.ndarray = numpy.zeros([self.ptsNb, layNb])
+        self.stratThick: numpy.ndarray = numpy.zeros([self.ptsNb, layNb])
+        self.stratPoro: numpy.ndarray = numpy.zeros([self.ptsNb, layNb])
+        self.stratDepth: numpy.ndarray = numpy.zeros([self.ptsNb, layNb])
         self.stratPoro.fill(self.poro0)
 
         if rstep > 0:
@@ -147,12 +152,12 @@ class strataMesh:
 
         return
 
-    def update_TIN(self, xyTIN):
+    def update_TIN(self, xyTIN: numpy.ndarray) -> None:
         """
         Update TIN mesh after 3D displacements.
 
         Args:
-            xyTIN: numpy float-type array containing the coordinates for each nodes in the TIN (in m)
+            xyTIN (numpy.ndarray): numpy float-type array containing the coordinates for each nodes in the TIN (in m)
         """
 
         # Update TIN grid kdtree for interpolation
@@ -161,15 +166,21 @@ class strataMesh:
 
         return
 
-    def move_mesh(self, dispX, dispY, cumdiff, verbose=False):
+    def move_mesh(
+        self,
+        dispX: numpy.ndarray,
+        dispY: numpy.ndarray,
+        cumdiff: numpy.ndarray,
+        verbose: bool = False
+    ) -> None:
         """
         Update stratal mesh after 3D displacements.
 
         Args:
-            dispX: numpy float-type array containing X-displacement for each nodes in the stratal mesh
-            dispY: numpy float-type array containing Y-displacement for each nodes in the stratal mesh
-            cumdiff: numpy float-type array containing the cumulative erosion/deposition of the nodes in the TIN
-            verbose : (bool) when :code:`True`, output additional debug information (default: :code:`False`).
+            dispX (numpy.ndarray): numpy float-type array containing X-displacement for each nodes in the stratal mesh
+            dispY (numpy.ndarray): numpy float-type array containing Y-displacement for each nodes in the stratal mesh
+            cumdiff (numpy.ndarray): numpy float-type array containing the cumulative erosion/deposition of the nodes in the TIN
+            verbose (bool): when True, output additional debug information (default: False).
         """
 
         # Move coordinates
@@ -182,12 +193,12 @@ class strataMesh:
         # Define point ids in local partition which needs to be send to neighbourhood
         l0 = self.nx
         l1 = l0 + self.nx
-        u1 = self.ptsNb - self.nx
+        u1 = self.ptsNb - self.nx # type: ignore
         u0 = u1 - self.nx
         shape = (l1 - l0, self.step + 1)
 
         if verbose:
-            print(" - move stratal mesh ", time.process_time() - walltime)
+            print(f" - move stratal mesh {time.process_time() - walltime}")
 
         walltime = time.process_time()
         deformXY = moveXY
@@ -196,8 +207,7 @@ class strataMesh:
         deformElev = self.stratElev[:, : self.step + 1]
         if verbose:
             print(
-                " - create deformed stratal mesh arrays ",
-                time.process_time() - walltime,
+                f" - create deformed stratal mesh arrays {time.process_time() - walltime}"
             )
 
         # Build the kd-tree
@@ -205,14 +215,13 @@ class strataMesh:
         deformtree = cKDTree(deformXY)
         if verbose:
             print(
-                " - create deformed stratal mesh kd-tree ",
-                time.process_time() - walltime,
+                f" - create deformed stratal mesh kd-tree {time.process_time() - walltime}"
             )
 
         walltime = time.process_time()
         distances, indices = deformtree.query(self.xyi, k=4)
         if verbose:
-            print(" - query stratal mesh kd-tree ", time.process_time() - walltime)
+            print(f" - query stratal mesh kd-tree {time.process_time() - walltime}")
 
         # Compute inverse weighting distance
         walltime = time.process_time()
@@ -256,7 +265,7 @@ class strataMesh:
                 deformElev[indices, :], weights=weights, axis=1
             )
 
-        # Reset depostion flag
+        # Reset deposition flag
         self.stratIn.fill(0)
         tmpID = numpy.where(
             numpy.amax(self.stratThick[:, : self.step + 1], axis=1) > 0
@@ -264,34 +273,42 @@ class strataMesh:
         self.stratIn[tmpID] = 1
         if verbose:
             print(
-                " - perform stratal mesh interpolation ", time.process_time() - walltime
+                f" - perform stratal mesh interpolation {time.process_time() - walltime}"
             )
 
         if verbose:
-            print(" - moving stratal mesh function ", time.process_time() - st_time)
+            print(f" - moving stratal mesh function {time.process_time() - st_time}")
 
         self.oldload = numpy.copy(cumdiff)
 
         return
 
-    def buildStrata(self, elev, cumdiff, sea, boundsPt, write=0, outstep=0):
+    def buildStrata(
+        self,
+        elev: numpy.ndarray,
+        cumdiff: numpy.ndarray,
+        sea: float,
+        boundsPt: int,
+        write: int = 0,
+        outstep: int = 0
+    ) -> numpy.ndarray:
         """
         Build the stratigraphic layer on the regular grid.
 
         Args:
-            elev: numpy float-type array containing the elevation of the nodes in the TIN
-            cumdiff: numpy float-type array containing the cumulative erosion/deposition of the nodes in the TIN
-            sea: sea level elevation
-            boundPts: number of nodes on the edges of the TIN surface.
-            write: flag for output generation
-            outstep: sStep for output generation
+            elev (numpy.ndarray): numpy float-type array containing the elevation of the nodes in the TIN
+            cumdiff (numpy.ndarray): numpy float-type array containing the cumulative erosion/deposition of the nodes in the TIN
+            sea (float): sea level elevation
+            boundsPt (int): number of nodes on the edges of the TIN surface.
+            write (int): flag for output generation
+            outstep (int): step for output generation
 
         Returns:
-            - sub_poro - numpy array containing the subsidence induced by porosity change.
+            sub_poro (numpy.ndarray): numpy array containing the subsidence induced by porosity change.
         """
 
         selev = numpy.zeros(len(self.xyi))
-        distances, indices = self.tree.query(self.xyi, k=self.searchpts)
+        distances, indices = self.tree.query(self.xyi, k=self.searchpts) # type: ignore
         with numpy.errstate(divide="ignore"):
             weights = 1.0 / distances ** 2
 
@@ -316,40 +333,44 @@ class strataMesh:
         selev = felev
 
         # Update stratal elevation
-        self.stratElev[self.ids, self.step] = selev[self.ids] - sea
+        if self.ids is not None:
+            self.stratElev[self.ids, self.step] = selev[self.ids] - sea
 
-        localCum = fcum[self.ids]
-        # Update stratal erosion
-        eroIDs = numpy.where(localCum < 0.0)[0]
-        self.eroLayer(self.ids[eroIDs], localCum)
+            localCum = fcum[self.ids]
+            # Update stratal erosion
+            eroIDs = numpy.where(localCum < 0.0)[0]
+            self.eroLayer(self.ids[eroIDs], localCum)
 
-        # Update stratal deposition
-        depIDs = numpy.where(localCum > 0.0)[0]
-        subs = self.depoLayer(self.ids[depIDs], localCum)
-        subsi = numpy.reshape(subs, (len(self.ygrid), len(self.xgrid)))
-        subs_values = RegularGridInterpolator((self.ygrid, self.xgrid), subsi)
-        sub_poro = numpy.zeros(len(self.xyTIN[:, 0]))
-        sub_poro[boundsPt:] = subs_values(
-            (self.xyTIN[boundsPt:, 1], self.xyTIN[boundsPt:, 0])
-        )
-        sub_poro[sub_poro > 0.0] = 0.0
+            # Update stratal deposition
+            depIDs = numpy.where(localCum > 0.0)[0]
+            subs = self.depoLayer(self.ids[depIDs], localCum)
+            subsi = numpy.reshape(subs, (len(self.ygrid), len(self.xgrid)))
+            subs_values = RegularGridInterpolator((self.ygrid, self.xgrid), subsi)
+            sub_poro = numpy.zeros(len(self.xyTIN[:, 0]))
+            sub_poro[boundsPt:] = subs_values(
+                (self.xyTIN[boundsPt:, 1], self.xyTIN[boundsPt:, 0])
+            )
+            sub_poro[sub_poro > 0.0] = 0.0
 
-        self.oldload += sub_poro
-        if write > 0:
-            self.layerMesh(selev[self.ids] + subs[self.ids])
-            self.write_hdf5_stratal(outstep - 1)
+            self.oldload += sub_poro
+            if write > 0:
+                self.layerMesh(selev[self.ids] + subs[self.ids])
+                self.write_hdf5_stratal(outstep - 1)
 
-        self.step += 1
+            self.step += 1
 
-        return sub_poro
+            return sub_poro
+        else:
+            return numpy.zeros(len(self.xyTIN[:, 0]))
 
-    def buildPartition(self, bbX, bbY):
+
+    def buildPartition(self, bbX: Any, bbY: Any) -> None:
         """
         Define a partition for the stratal mesh.
 
         Args:
-            bbX: box boundary for X-axis
-            bbY: box boundary for Y-axis
+            bbX (Any): box boundary for X-axis
+            bbY (Any): box boundary for Y-axis
         """
 
         size = 1
@@ -391,16 +412,16 @@ class strataMesh:
 
         return
 
-    def depoLayer(self, ids, depo):
+    def depoLayer(self, ids: numpy.ndarray, depo: numpy.ndarray) -> numpy.ndarray:
         """
         Add deposit to current stratigraphic layer.
 
         Args:
-            ids: index of points subject to deposition
-            depo: value of the deposition for the given point (m)
+            ids (numpy.ndarray): index of points subject to deposition
+            depo (numpy.ndarray): value of the deposition for the given point (m)
 
         Returns:
-            - subs - numpy array containing the subsidence induced by porosity change.
+            subs (numpy.ndarray): numpy array containing the subsidence induced by porosity change.
         """
 
         # Initialise node deposition flag
@@ -411,7 +432,7 @@ class strataMesh:
         self.stratThick[ids, self.step] += depo[ids]
 
         # Define porosity values
-        subs = numpy.zeros(self.ptsNb)
+        subs = numpy.zeros(self.ptsNb) # type: ignore
         if self.poro0 > 0:
             self.stratPoro[ids, self.step] = self.poro0
             cumThick = numpy.cumsum(self.stratThick[ids, self.step :: -1], axis=1)[
@@ -449,13 +470,13 @@ class strataMesh:
 
         return subs
 
-    def eroLayer(self, nids, erosion):
+    def eroLayer(self, nids: numpy.ndarray, erosion: numpy.ndarray) -> None:
         """
         Erode top stratigraphic layers.
 
         Args:
-            nids: index of points subject to erosion
-            erosion: value of the erosion for the given points (m)
+            nids (numpy.ndarray): index of points subject to erosion
+            erosion (numpy.ndarray): value of the erosion for the given points (m)
         """
 
         # Perform erosion on nodes containing stratigraphic layers
@@ -494,12 +515,12 @@ class strataMesh:
 
         return
 
-    def layerMesh(self, topsurf):
+    def layerMesh(self, topsurf: numpy.ndarray) -> None:
         """
         Define stratigraphic layers mesh.
 
         Args:
-            topsurf: elevation of the regular surface
+            topsurf (numpy.ndarray): elevation of the regular surface
         """
 
         # Clear points with no stratigraphic layer
@@ -525,21 +546,22 @@ class strataMesh:
 
         return
 
-    def write_hdf5_stratal(self, outstep):
+    def write_hdf5_stratal(self, outstep: int) -> None:
         """
         This function writes for each processor the HDF5 file containing sub-surface information.
 
         Args:
-            outstep: output time step.
+            outstep (int): output time step.
         """
 
-        sh5file = self.folder + "/" + self.h5file + str(outstep) + ".hdf5"
+        sh5file = f"{self.folder}/{self.h5file}{outstep}.hdf5"
         with h5py.File(sh5file, "w") as f:
             # Write node coordinates
             f.create_dataset(
                 "coords", shape=(self.ptsNb, 2), dtype="float64", compression="gzip"
             )
-            f["coords"][:, :2] = self.xyi[self.ids]
+            if self.ids is not None:
+                f["coords"][:, :2] = self.xyi[self.ids]
 
             # Write stratal layers depth per cells
             f.create_dataset(
@@ -548,9 +570,10 @@ class strataMesh:
                 dtype="float64",
                 compression="gzip",
             )
-            f["layDepth"][:, : self.step + 2] = self.stratDepth[
-                self.ids, : self.step + 2
-            ]
+            if self.ids is not None:
+                f["layDepth"][:, : self.step + 2] = self.stratDepth[
+                    self.ids, : self.step + 2
+                ]
 
             # Write stratal layers elevations per cells
             f.create_dataset(
