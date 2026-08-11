@@ -1,3 +1,13 @@
+> ⚠️ **迁移说明 / Migration Notice**
+>
+> 本仓库的内容已合并到 [Badlands_coupling_fixedStrata](https://github.com/HonghaoXiong/Badlands_coupling_fixedStrata)。
+> 请使用合并后的仓库获取最新版本（包含 strata 可选化、cumdiff 修复、输出修复及本仓库的 restart bypass）。
+>
+> This repository's content has been merged into [Badlands_coupling_fixedStrata](https://github.com/HonghaoXiong/Badlands_coupling_fixedStrata).
+> Please use the merged repository for the latest version (includes optional strata, cumdiff fix, output fix, and the restart bypass from this repo).
+
+---
+
 # Bypass Badlands Restart Strata File Requirement
 # 取消 Badlands 重启时的地层文件强制要求
 
@@ -24,7 +34,6 @@ In the `__init__` method, the code checks for the existence of the restart folde
 **Original Logic / 原始逻辑**:
 Raises a `ValueError` if the file is missing.
 如果文件丢失，则抛出 `ValueError`。
-
 **Modified Logic / 修改后的逻辑**:
 Prints a warning message and resets `rstep` to 0, allowing the initialization to proceed as if it were a fresh start for the strata module.
 打印警告信息并将 `rstep` 重置为 0，允许初始化继续进行，就好像地层模块是重新开始一样。
@@ -52,4 +61,4 @@ if restartncpus == 0:
 ## Disclaimer / 免责声明
 
 This patch is provided "as is". Please ensure you understand the implications of ignoring missing restart data for your specific simulation needs.
-本补丁“按原样”提供。请确保您了解忽略缺失的重启数据对您的特定模拟需求可能产生的影响。
+本补丁"按原样"提供。请确保您了解忽略缺失的重启数据对您的特定模拟需求可能产生的影响。
